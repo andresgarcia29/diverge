@@ -78,6 +78,10 @@ const (
 	AnnotationExternalDNSHostname = "divergedev.com/external-dns-hostname"
 	AnnotationClusterIssuer       = "divergedev.com/cluster-issuer"
 	AnnotationIssuer              = "divergedev.com/issuer"
+
+	// LabelPreviewGroup marks an Environment the PreviewGroup controller
+	// created for one member service of a group.
+	LabelPreviewGroup = "divergedev.com/previewgroup"
 )
 
 var managedRouteAnnotationKeys = []string{
@@ -326,7 +330,9 @@ func (r *GatewayRouter) reconcileRoute(ctx context.Context, env *v1alpha1.Enviro
 
 	var filters []interface{}
 
-	if !isServiceParent && env.Spec.Routing.Mode != "subdomain" {
+	// A group member keeps the header: the services it calls route on that
+	// same value, and they can only see it if this one receives it.
+	if !isServiceParent && env.Spec.Routing.Mode != "subdomain" && env.Labels[LabelPreviewGroup] == "" {
 		filters = append(filters, map[string]interface{}{
 			"type": "RequestHeaderModifier",
 			"requestHeaderModifier": map[string]interface{}{

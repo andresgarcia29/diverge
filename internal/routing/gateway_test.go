@@ -1800,3 +1800,40 @@ func TestGatewayRouter_MultiClusterSpokeReconcileAndTeardown(t *testing.T) {
 	require.NoError(t, r.Teardown(ctx, env))
 	assert.True(t, apierrors.IsNotFound(spokeClient.Get(ctx, client.ObjectKey{Name: "pr-77-api", Namespace: "checkout"}, spokeRoute)))
 }
+
+func TestGatewayRouter_Reconcile_PreviewGroupMemberKeepsHeader(t *testing.T) {
+	c := fake.NewClientBuilder().Build()
+	r := &GatewayRouter{Client: c, Namespace: "default"}
+
+	env := &v1alpha1.Environment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pg-demo-web",
+			Namespace: "default",
+			Labels:    map[string]string{LabelPreviewGroup: "demo"},
+		},
+		Spec: v1alpha1.EnvironmentSpec{
+			Deploy: v1alpha1.EnvironmentDeploy{
+				ChangedServices: []string{"web"},
+			},
+			Routing: v1alpha1.EnvironmentRouting{
+				HeaderKey:   "x-diverge-env",
+				HeaderValue: "demo",
+			},
+		},
+	}
+
+	require.NoError(t, r.Reconcile(context.Background(), env))
+
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion("gateway.networking.k8s.io/v1")
+	u.SetKind("HTTPRoute")
+	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: "pg-demo-web-web", Namespace: "default"}, u))
+
+	rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
+	require.Len(t, rules, 1)
+	filters, _, _ := unstructured.NestedSlice(rules[0].(map[string]interface{}), "filters")
+	for _, f := range filters {
+		removes, _, _ := unstructured.NestedStringSlice(f.(map[string]interface{}), "requestHeaderModifier", "remove")
+		assert.NotContains(t, removes, "x-diverge-env", "a group member must receive the header so its downstream calls can carry it")
+	}
+}
